@@ -1,201 +1,322 @@
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Blue Gorilla Cheesy Anatomy</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+    #ui {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: env(safe-area-inset-top, 10px) 12px 10px;
+      background: rgba(15, 23, 42, 0.92);
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 20;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      background: #dc2626;
+      cursor: pointer;
+    }
+    button.blue { background: #2563eb; }
+    button.slate { background: #475569; }
+    button:active { transform: scale(0.96); }
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: #3b82f6;
+      height: 24px;
+    }
+    #status {
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="row">
+      <button id="bellyBtn" class="blue">Open Body</button>
+      <button id="cheeseBtn">+ Invisible Red Cheese</button>
+      <button id="resetBtn" class="slate">Reset</button>
+    </div>
+    <div class="slider-wrap">
+      <span>Pull Strength</span>
+      <input id="strengthSlider" type="range" min="0.4" max="2.5" step="0.1" value="1.2" />
+      <span id="strengthVal">1.2x</span>
+    </div>
+    <div id="status">Drag head, arms, or torso with your finger • Invisible cheese spawns on left</div>
+  </div>
+  <canvas id="c"></canvas>
 
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const strengthSlider = document.getElementById("strengthSlider");
+    const strengthVal = document.getElementById("strengthVal");
+    const statusEl = document.getElementById("status");
+    const bellyBtn = document.getElementById("bellyBtn");
 
-   1. Definitions.
+    let W = 0, H = 0;
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
 
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
+    let pullStrength = 1.2;
+    strengthSlider.addEventListener("input", () => {
+      pullStrength = parseFloat(strengthSlider.value);
+      strengthVal.textContent = pullStrength.toFixed(1) + "x";
+    });
 
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
+    let bellyOpen = false;
+    let shake = 0;
+    let bodyCheese = [];
+    let invisibleCheese = [];
+    let particles = [];
 
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
+    const g = {
+      head: { dx: 0, dy: 0, detached: false, x: 0, y: 0 },
+      lArm: { dx: 0, dy: 0, detached: false, x: 0, y: 0 },
+      rArm: { dx: 0, dy: 0, detached: false, x: 0, y: 0 },
+      body: { dx: 0, dy: 0 },
+      spineBroken: false
+    };
 
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
+    function spawnInvisibleCheese(count = 3) {
+      for (let i = 0; i < count; i++) {
+        invisibleCheese.push({
+          x: 42 + Math.random() * 55,
+          y: 170 + Math.random() * (H - 240),
+          r: 24,
+          grabbed: false
+        });
+      }
+      statusEl.textContent = `Spawned ${count} invisible red cheese chunks on the left! Drag blindly into body.`;
+    }
 
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
+    function resetAll() {
+      bellyOpen = false;
+      bellyBtn.textContent = "Open Body";
+      bodyCheese = [];
+      invisibleCheese = [];
+      particles = [];
+      g.head = { dx: 0, dy: 0, detached: false, x: 0, y: 0 };
+      g.lArm = { dx: 0, dy: 0, detached: false, x: 0, y: 0 };
+      g.rArm = { dx: 0, dy: 0, detached: false, x: 0, y: 0 };
+      g.body = { dx: 0, dy: 0 };
+      g.spineBroken = false;
+      spawnInvisibleCheese(4);
+    }
 
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
+    function popParticles(x, y, color = "#ef4444", n = 16) {
+      shake = 9;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 2 + Math.random() * 5;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 1,
+          r: 4 + Math.random() * 4,
+          life: 26,
+          color
+        });
+      }
+    }
 
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
+    resetAll();
 
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
+    let drag = null;
 
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
+    function getPt(e) {
+      const t = e.touches ? e.touches[0] : e;
+      return { x: t.clientX, y: t.clientY };
+    }
 
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
+    function getCenters() {
+      const baseX = W * 0.54 + g.body.dx;
+      const baseY = H * 0.52 + g.body.dy;
+      return {
+        cx: baseX,
+        cy: baseY,
+        neck: { x: baseX, y: baseY - 72 },
+        head: g.head.detached
+          ? { x: g.head.x, y: g.head.y }
+          : { x: baseX + g.head.dx, y: baseY - 110 + g.head.dy },
+        lSh: g.lArm.detached
+          ? { x: g.lArm.x, y: g.lArm.y }
+          : { x: baseX - 56 + g.lArm.dx, y: baseY - 46 + g.lArm.dy },
+        rSh: g.rArm.detached
+          ? { x: g.rArm.x, y: g.rArm.y }
+          : { x: baseX + 56 + g.rArm.dx, y: baseY - 46 + g.rArm.dy }
+      };
+    }
 
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
+    function segDist(px, py, x1, y1, x2, y2) {
+      const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      if (!l2) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
+      return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+    }
 
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
+    function startDrag(e) {
+      if (e.target.closest("#ui")) return;
+      const p = getPt(e);
+      const c = getCenters();
 
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
+      // 1. Grab invisible cheese particles
+      for (let i = invisibleCheese.length - 1; i >= 0; i--) {
+        const ic = invisibleCheese[i];
+        if (Math.hypot(p.x - ic.x, p.y - ic.y) <= 34) {
+          ic.grabbed = true;
+          drag = { type: "cheese", item: ic, ox: p.x - ic.x, oy: p.y - ic.y };
+          statusEl.textContent = "You grabbed an invisible red cheese chunk! Drag it into the body.";
+          return;
+        }
+      }
 
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
+      // 2. Grab head
+      if (Math.hypot(p.x - c.head.x, p.y - c.head.y) <= 48) {
+        drag = { type: "head", sx: p.x, sy: p.y, ox: p.x - c.head.x, oy: p.y - c.head.y };
+        return;
+      }
 
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
+      // 3. Grab left arm
+      if (segDist(p.x, p.y, c.lSh.x, c.lSh.y, c.lSh.x - 95, c.lSh.y + 165) <= 34) {
+        drag = { type: "lArm", sx: p.x, sy: p.y, ox: p.x - c.lSh.x, oy: p.y - c.lSh.y };
+        return;
+      }
 
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
+      // 4. Grab right arm
+      if (segDist(p.x, p.y, c.rSh.x, c.rSh.y, c.rSh.x + 95, c.rSh.y + 165) <= 34) {
+        drag = { type: "rArm", sx: p.x, sy: p.y, ox: p.x - c.rSh.x, oy: p.y - c.rSh.y };
+        return;
+      }
 
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
+      // 5. Grab body/torso directly
+      if (Math.abs(p.x - c.cx) <= 56 && Math.abs(p.y - c.cy) <= 74) {
+        drag = { type: "body", sx: p.x, sy: p.y, startDx: g.body.dx, startDy: g.body.dy };
+      }
+    }
 
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
+    function moveDrag(e) {
+      if (!drag) return;
+      const p = getPt(e);
+      const baseX = W * 0.54 + g.body.dx;
+      const baseY = H * 0.52 + g.body.dy;
 
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
+      if (drag.type === "cheese") {
+        drag.item.x = p.x - drag.ox;
+        drag.item.y = p.y - drag.oy;
+        return;
+      }
 
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
+      if (drag.type === "body") {
+        g.body.dx = Math.max(-95, Math.min(95, drag.startDx + (p.x - drag.sx) * pullStrength));
+        g.body.dy = Math.max(-85, Math.min(110, drag.startDy + (p.y - drag.sy) * pullStrength));
+        return;
+      }
 
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
+      if (drag.type === "head") {
+        const tx = p.x - drag.ox;
+        const ty = p.y - drag.oy;
+        if (!g.head.detached) {
+          g.head.dx = (tx - baseX) * pullStrength;
+          g.head.dy = (ty - (baseY - 110)) * pullStrength;
+          if (Math.hypot(g.head.dx, g.head.dy) > 105) {
+            g.head.detached = true;
+            g.head.x = baseX + g.head.dx;
+            g.head.y = baseY - 110 + g.head.dy;
+            popParticles(baseX, baseY - 72);
+            statusEl.textContent = "Head snapped! Keep pulling to stretch the red cheesy spine.";
+          }
+        } else {
+          g.head.x = tx;
+          g.head.y = ty;
+          if (!g.spineBroken && Math.hypot(tx - baseX, ty - (baseY - 72)) > 215) {
+            g.spineBroken = true;
+            popParticles((tx + baseX) * 0.5, (ty + baseY - 72) * 0.5, "#dc2626", 22);
+            statusEl.textContent = "Red cheesy spine snapped!";
+          }
+        }
+      }
 
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
+      if (drag.type === "lArm") {
+        const tx = p.x - drag.ox;
+        const ty = p.y - drag.oy;
+        if (!g.lArm.detached) {
+          g.lArm.dx = (tx - (baseX - 56)) * pullStrength;
+          g.lArm.dy = (ty - (baseY - 46)) * pullStrength;
+          if (Math.hypot(g.lArm.dx, g.lArm.dy) > 110) {
+            g.lArm.detached = true;
+            g.lArm.x = baseX - 56 + g.lArm.dx;
+            g.lArm.y = baseY - 46 + g.lArm.dy;
+            popParticles(baseX - 52, baseY - 46);
+            statusEl.textContent = "Left arm snapped off!";
+          }
+        } else {
+          g.lArm.x = tx;
+          g.lArm.y = ty;
+        }
+      }
 
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
+      if (drag.type === "rArm") {
+        const tx = p.x - drag.ox;
+        const ty = p.y - drag.oy;
+        if (!g.rArm.detached) {
